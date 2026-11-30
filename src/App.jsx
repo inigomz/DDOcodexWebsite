@@ -1,5 +1,6 @@
 import React, { useState, useCallback } from 'react';
 import PlannerForm from './components/PlannerForm.jsx';
+import ManualGearBuilder from './components/ManualGearBuilder.jsx';
 import GearResults from './components/GearResults.jsx';
 import AdvisorReport from './components/AdvisorReport.jsx';
 import DDOChatbot from './components/DDOChatbot.jsx';
@@ -10,47 +11,14 @@ import styles from './App.module.css';
 const PLAN_GEAR_URL = '/.netlify/functions/planGear';
 const ADVISOR_URL = '/.netlify/functions/advisor';
 const replaceBuildId = new URLSearchParams(window.location.search).get('replaceBuild');
+const idlePlan = { status: 'idle' };
 
-export default function App() {
-  const [planState, setPlanState] = useState('idle'); // idle | loading | done | error
+function PlanResults({ summary }) {
   const [advisorState, setAdvisorState] = useState('idle'); // idle | loading | done | error
-  const [summary, setSummary] = useState(null);
   const [advice, setAdvice] = useState(null);
-  const [planError, setPlanError] = useState(null);
   const [advisorError, setAdvisorError] = useState(null);
 
-  const handlePlan = useCallback(async (goal) => {
-    setPlanState('loading');
-    setSummary(null);
-    setAdvice(null);
-    setPlanError(null);
-    setAdvisorState('idle');
-    setAdvisorError(null);
-
-    try {
-      const res = await fetch(PLAN_GEAR_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ goal })
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        throw new Error(data.error || `Server error ${res.status}`);
-      }
-
-      setSummary(data.summary);
-      setPlanState('done');
-    } catch (err) {
-      setPlanError(err.message);
-      setPlanState('error');
-    }
-  }, []);
-
   const handleGetAdvice = useCallback(async () => {
-    if (!summary) return;
-
     setAdvisorState('loading');
     setAdvice(null);
     setAdvisorError(null);
@@ -77,6 +45,50 @@ export default function App() {
   }, [summary]);
 
   return (
+    <>
+      <SaveBuild summary={summary} replaceId={replaceBuildId} />
+      <GearResults summary={summary} onGetAdvice={handleGetAdvice} advisorState={advisorState} />
+      {advisorState === 'error' && (
+        <div className={styles.errorBanner} role="alert">
+          <strong>Advisor failed:</strong> {advisorError}
+        </div>
+      )}
+      {advisorState === 'done' && advice && <AdvisorReport advice={advice} />}
+    </>
+  );
+}
+
+export default function App() {
+  const [mode, setMode] = useState('automatic');
+  const [plans, setPlans] = useState({ automatic: idlePlan, manual: idlePlan });
+  const plan = plans[mode];
+
+  const handlePlan = useCallback(async (goal, selections) => {
+    // Keep each mode's result with its inputs even when the player switches modes mid-request.
+    const source = selections === undefined ? 'automatic' : 'manual';
+    const updatePlan = next => setPlans(previous => ({ ...previous, [source]: next }));
+    updatePlan({ status: 'loading' });
+
+    try {
+      const res = await fetch(PLAN_GEAR_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ goal, selections })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `Server error ${res.status}`);
+      updatePlan({ status: 'done', summary: data.summary });
+    } catch (error) {
+      updatePlan({ status: 'error', error: error.message });
+    }
+  }, []);
+
+  function resetManualPlan() {
+    // Draft edits invalidate completed evaluation and advice together.
+    setPlans(previous => previous.manual === idlePlan ? previous : { ...previous, manual: idlePlan });
+  }
+
+  return (
     <div className={styles.app}>
       <header className={styles.header}>
         <div className={styles.headerInner}>
@@ -94,46 +106,44 @@ export default function App() {
 
       <main className={styles.main}>
         {replaceBuildId && (
-          <p>Generate a new plan to replace your saved gearset. <a href="/builds">Cancel replacement</a></p>
+          <p>Create a new plan to replace your saved gearset. <a href="/builds">Cancel replacement</a></p>
         )}
-        <PlannerForm
-          onSubmit={handlePlan}
-          isLoading={planState === 'loading'}
-        />
+        <div className={styles.plannerModes} role="group" aria-label="Planning method">
+          <button type="button" aria-pressed={mode === 'automatic'} onClick={() => setMode('automatic')}>
+            Automatic Planner
+          </button>
+          <button type="button" aria-pressed={mode === 'manual'} onClick={() => setMode('manual')}>
+            Manual Builder
+          </button>
+        </div>
+        <div hidden={mode !== 'automatic'}>
+          <PlannerForm onSubmit={handlePlan} isLoading={plans.automatic.status === 'loading'} />
+        </div>
+        <div hidden={mode !== 'manual'}>
+          <ManualGearBuilder
+            visible={mode === 'manual'}
+            onEvaluate={handlePlan}
+            onDraftChange={resetManualPlan}
+            isLoading={plans.manual.status === 'loading'}
+          />
+        </div>
 
-        {planState === 'error' && (
+        {plan.status === 'error' && (
           <div className={styles.errorBanner} role="alert">
-            <strong>Planning failed:</strong> {planError}
+            <strong>{mode === 'manual' ? 'Evaluation failed:' : 'Planning failed:'}</strong> {plan.error}
           </div>
         )}
 
-        {planState === 'loading' && (
+        {plan.status === 'loading' && (
           <div className={styles.loadingBanner} aria-live="polite">
             <span className={styles.spinner} aria-hidden="true" />
-            Running gear planner — searching items, scoring augments, validating build…
+            {mode === 'manual'
+              ? 'Evaluating selected items, planning augments, and checking the gearset…'
+              : 'Running gear planner — searching items, scoring augments, validating build…'}
           </div>
         )}
 
-        {planState === 'done' && summary && (
-          <>
-            <SaveBuild summary={summary} replaceId={replaceBuildId} />
-            <GearResults
-              summary={summary}
-              onGetAdvice={handleGetAdvice}
-              advisorState={advisorState}
-            />
-
-            {advisorState === 'error' && (
-              <div className={styles.errorBanner} role="alert">
-                <strong>Advisor failed:</strong> {advisorError}
-              </div>
-            )}
-
-            {advisorState === 'done' && advice && (
-              <AdvisorReport advice={advice} />
-            )}
-          </>
-        )}
+        {plan.status === 'done' && plan.summary && <PlanResults key={mode} summary={plan.summary} />}
       </main>
 
       <footer className={styles.footer}>

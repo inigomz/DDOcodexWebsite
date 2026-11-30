@@ -1,0 +1,16 @@
+[
+  { "id": "head", "slot": "head", "label": "Head" },
+  { "id": "eyes", "slot": "eyes", "label": "Eyes" },
+  { "id": "neck", "slot": "neck", "label": "Neck" },
+  { "id": "trinket", "slot": "trinket", "label": "Trinket" },
+  { "id": "armor", "slot": "armor", "label": "Body / Armor" },
+  { "id": "back", "slot": "back", "label": "Back" },
+  { "id": "wrists", "slot": "wrists", "label": "Wrists" },
+  { "id": "hands", "slot": "hands", "label": "Hands" },
+  { "id": "waist", "slot": "waist", "label": "Waist" },
+  { "id": "feet", "slot": "feet", "label": "Feet" },
+  { "id": "finger-1", "slot": "finger", "label": "Finger 1" },
+  { "id": "finger-2", "slot": "finger", "label": "Finger 2" },
+  { "id": "weapon", "slot": "weapon", "label": "Main hand" },
+  { "id": "offhand", "slot": "offhand", "label": "Offhand" }
+]

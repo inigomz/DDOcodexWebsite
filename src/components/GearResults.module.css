@@ -537,3 +537,8 @@
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
+.validationIssues {
+  margin-left: 20px;
+  color: #ffaaa5;
+  font-size: 13px;
+}

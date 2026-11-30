@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import positions from '../../tools/equipmentPositions.json';
 import styles from './GearResults.module.css';
 
 function StatusPill({ count, label, tone }) {
@@ -24,7 +25,9 @@ function ItemCard({ item }) {
         aria-expanded={expanded}
       >
         <div className={styles.itemHeaderLeft}>
-          <span className={styles.slotBadge}>{item.slot || 'unknown'}</span>
+          <span className={styles.slotBadge}>
+            {positions.find(({ id }) => id === item.position)?.label || item.slot || 'unknown'}
+          </span>
           <span className={styles.itemName}>
             {item.link ? (
               <a
@@ -171,6 +174,15 @@ export default function GearResults({ summary, onGetAdvice, advisorState }) {
           </div>
         )}
       </div>
+
+      {summary.validationErrors?.length > 0 && (
+        <div className={styles.block}>
+          <h3 className={styles.blockHeading}>Validation Issues</h3>
+          <ul className={styles.validationIssues}>
+            {summary.validationErrors.map((message, index) => <li key={index}>{message}</li>)}
+          </ul>
+        </div>
+      )}
 
       {/* ── Status Pills ── */}
       <div className={styles.statusGrid}>

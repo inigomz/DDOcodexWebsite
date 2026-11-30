@@ -64,6 +64,32 @@
   gap: 28px;
 }
 
+.plannerModes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: -12px;
+}
+
+.plannerModes button {
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.plannerModes button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+
+.plannerModes button:focus-visible {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: 2px;
+}
+
 /* ── Banners ── */
 .errorBanner {
   background: rgba(232, 85, 85, 0.12);

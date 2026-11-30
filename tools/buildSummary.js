@@ -1,5 +1,6 @@
 // buildSummary.js
 
+const equipmentPositions = require('./equipmentPositions.json');
 
 const {
   scoreGearsetDetailed,
@@ -67,6 +68,7 @@ function getEquippedItems({
 function compactSelectedGearItem(item = {}) {
   return {
     slot: item.slot || 'unknown',
+    ...(item.position ? { position: item.position } : {}),
     name: item.name || 'unknown item',
     link: item.link || null,
     minLevel: item.minLevel ?? null,
@@ -374,7 +376,8 @@ function buildTextSummary(summary) {
   lines.push('Selected Gear:');
 
   for (const item of summary.selectedGear) {
-    lines.push(`- ${item.slot}: ${item.name}`);
+    const label = equipmentPositions.find(({ id }) => id === item.position)?.label || item.slot;
+    lines.push(`- ${label}: ${item.name}`);
   }
 
   lines.push('');
