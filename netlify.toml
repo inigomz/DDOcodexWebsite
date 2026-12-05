@@ -3,6 +3,10 @@
   publish = "dist"
   functions = "netlify/functions"
 
+[build.environment]
+  # Firebase's project ID is public and is embedded in the web app.
+  SECRETS_SCAN_OMIT_KEYS = "VITE_FIREBASE_PROJECT_ID"
+
 [functions]
   node_bundler = "zisi"
   included_files = [
