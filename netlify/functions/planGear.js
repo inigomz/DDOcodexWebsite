@@ -4,34 +4,13 @@
 'use strict';
 
 const path = require('path');
-
-// Data is bundled via netlify.toml included_files.
-// In local dev (netlify dev), __dirname is the real source path so
-// walking up two levels reaches the repo root.
-// In production (zisi bundle), included_files are copied relative to the
-// repo root into the bundle, so we search upward from __dirname until we
-// find the itemlist_enriched directory.
-function repoRoot() {
-  let dir = __dirname;
-  for (let i = 0; i < 5; i++) {
-    const candidate = path.join(dir, 'itemlist_enriched');
-    try {
-      require('fs').accessSync(candidate);
-      return dir;
-    } catch {
-      dir = path.dirname(dir);
-    }
-  }
-  // Final fallback — two levels up from netlify/functions/
-  return path.join(__dirname, '..', '..');
-}
+const { repoRoot, getItems, resolveManualGear } = require('../lib/gearCatalog');
 
 const {
   buildProfileFromGoal
 } = require('../../tools/buildProfile');
 
 const {
-  loadAllItems,
   searchItems
 } = require('../../tools/gearsearch');
 
@@ -52,16 +31,8 @@ const {
 } = require('../../tools/augmentSearch');
 
 const {
-  buildAugmentGapPlan
-} = require('../../tools/augmentGapPlanner');
-
-const {
-  buildAugmentSlotPlan
-} = require('../../tools/augmentSlotPlanner');
-
-const {
-  validateGearset
-} = require('../../tools/gearsetValidator');
+  evaluateGearset
+} = require('../../tools/swapOptimizer');
 
 const {
   buildSummary
@@ -169,17 +140,8 @@ function jsonResponse(statusCode, body) {
 // Lazy-loaded data (cached across warm invocations)
 // ---------------------------------------------------------------------------
 
-let _items = null;
 let _augments = null;
 let _craftingAugments = null;
-
-function getItems() {
-  if (!_items) {
-    const itemDir = path.join(repoRoot(), 'itemlist_enriched');
-    _items = loadAllItems(itemDir);
-  }
-  return _items;
-}
 
 function getAugments() {
   if (!_augments) {
@@ -205,6 +167,9 @@ function getCraftingAugments() {
 // Main handler
 // ---------------------------------------------------------------------------
 
+// POST { goal } generates equipment. Add selections as a position-to-item-key
+// object to evaluate those picks. Both paths return { summary }; invalid picks
+// return 400 with an error the builder can display.
 exports.handler = async function handler(event) {
   // Handle CORS preflight
   if (event.httpMethod === 'OPTIONS') {
@@ -222,88 +187,62 @@ exports.handler = async function handler(event) {
     return jsonResponse(400, { error: 'Invalid JSON body.' });
   }
 
-  const goal = String(body.goal || '').trim();
+  const goal = String(body?.goal || '').trim();
   if (!goal) {
     return jsonResponse(400, { error: 'Missing required field: goal' });
   }
 
   try {
-    // 1. Build profile
     const buildProfile = buildProfileFromGoal(goal);
+    const manual = Object.hasOwn(body, 'selections');
+    let equippedItems;
 
-    // 2. Load data
-    const items = getItems();
-    const augments = getAugments();
-    const craftingAugments = getCraftingAugments();
+    if (manual) {
+      const resolved = resolveManualGear(body.selections, buildProfile.maxLevel);
+      if (resolved.error) return jsonResponse(400, { error: resolved.error });
+      equippedItems = resolved.equippedItems;
 
-    // 3. Crafting augment plan (needed by gear set builder for scoring)
+      // Use the equipped main hand for weapon-specific effects and validation.
+      // The build goal still provides the priorities for both planning methods.
+      const weaponSubtype = equippedItems.find(item => item.slot === 'weapon')?.itemSubtype;
+      buildProfile.preferredWeaponSubtypes = weaponSubtype ? [weaponSubtype] : [];
+    }
+
     const craftingAugmentPlan = buildCraftingAugmentPlan({
-      craftingAugments,
+      craftingAugments: getCraftingAugments(),
       buildProfile,
       systems: ['Lamordia'],
       limitPerSlot: 5,
       minimumScore: 40
     });
 
-    // 4. Gear groups (candidates per slot)
-    const gearGroups = buildGearGroups(items, buildProfile);
+    if (!manual) {
+      const gearset = buildStackAwareGearset({
+        gearGroups: buildGearGroups(getItems(), buildProfile),
+        buildProfile,
+        craftingAugmentPlan
+      });
+      equippedItems = gearset.selectedItems;
+    }
 
-    // 5. Stack-aware gear selection
-    const gearset = buildStackAwareGearset({
-      gearGroups,
-      buildProfile,
-      craftingAugmentPlan
-    });
-
-    const equippedItems = gearset.selectedItems;
-
-    // 6. Baseline gap plan (no augments yet)
-    const baselineGapPlan = buildAugmentGapPlan({
-      equippedItems,
-      selectedAugments: [],
-      craftingAssignments: [],
-      normalAugments: augments,
+    // Both methods converge here with fixed equipment. The evaluator can be
+    // revised independently of catalog browsing and automatic item selection.
+    const finalEvaluation = evaluateGearset({
+      candidateEquippedItems: equippedItems,
+      normalAugments: getAugments(),
       craftingAugmentPlan,
       buildProfile
     });
 
-    // 7. Augment slot plan
-    const slotPlan = buildAugmentSlotPlan({
-      augmentGapPlan: baselineGapPlan,
-      selectedAugments: [],
-      equippedItems
-    });
-
-    // 8. Validation
-    const validationResult = validateGearset({
-      equippedItems,
-      selectedAugments: slotPlan.selectedAugmentsForValidation,
-      craftingAssignments: slotPlan.craftingAssignments,
-      buildProfile
-    });
-
-    // 9. Final gap plan (with augments applied)
-    const finalGapPlan = buildAugmentGapPlan({
-      equippedItems,
-      selectedAugments: slotPlan.selectedAugmentsForValidation,
-      craftingAssignments: slotPlan.craftingAssignments,
-      normalAugments: augments,
-      craftingAugmentPlan,
-      buildProfile
-    });
-
-    // 10. Build summary
     const summary = buildSummary({
       goal,
       buildProfile,
       equippedItems,
-      finalEvaluation: {
-        equippedItems,
-        finalGapPlan,
-        slotPlan,
-        validationResult
-      }
+      finalEvaluation
     });
+    if (manual) {
+      summary.validationErrors = finalEvaluation.validationResult.errors.map(({ message }) => message);
+    }
 
     return jsonResponse(200, { summary });
 
